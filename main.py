@@ -12,16 +12,17 @@ functions = {"clear":"C", "delete":"Del", "e":"e",
          "asin":"sin⁻¹", "acos":"cos⁻¹", "atan":"tan⁻¹"}
 trig_functions = ["sin", "cos", "tan", "asin", "acos", "atan"]
 implicit_multiplication_allowed_symbols = ["closedbracket", "pi", "e"]
+subwindows_open = {}
 
-
+# Creates a button and sends a signal to CONT when pressed
 class Button:
-    def __init__(self, function, row, col, CALCFUNC=None, rowspan=1, colspan=1, label=None):
+    def __init__(self, function, row, col, calcCONT=None, rowspan=1, colspan=1, label=None):
         self.function = function
         self.row = row
         self.col = col
         self.rowspan = rowspan
         self.colspan = colspan
-        self.CALCFUNC = CALCFUNC
+        self.calcCONT = calcCONT
         self.label = label
 
         if self.label != None:
@@ -34,25 +35,24 @@ class Button:
         btn.grid(row=self.row, column=self.col, rowspan=self.rowspan, columnspan=self.colspan, sticky="nsew")
 
     def register_press(self):
-        self.CALCFUNC.send_to_CALCFUNC(self.function, self.label)
+        self.calcCONT.handle_outputs(self.function, self.label)
 
-
+# Creats the main window and manages rendering output
 class CalculatorGUI(tk.Tk):
-    def __init__(self, CALCFUNC):
+    def __init__(self, calcCONT):
         super().__init__()
-        self.CALCFUNC = CALCFUNC
+        self.calcCONT = calcCONT
 
         self.screen_width, self.screen_height = self.winfo_screenwidth(), self.winfo_screenheight()
-        #self.geometry("300x450")
-        self.geometry(f'300x450+{round(self.screen_width/2)}+{round(self.screen_height/2)}')
+        self.geometry(f'300x480+{round(self.screen_width/2)}+{round(self.screen_height/2)}')
         self.resizable(False, False)
         self.title("Calculator")
         self.wm_iconphoto(False, tk.PhotoImage(file="icon.png"))
 
         for column in range(5):
-            self.columnconfigure(column, weight=1)
+            self.columnconfigure(column, weight=1, uniform="col")
         for row in range(8):
-            self.rowconfigure(row, weight=1)
+            self.rowconfigure(row, weight=1, uniform="row")
 
         self.output_expression_label = ttk.Label(self, text="", font=("Arial", 20))
         self.output_expression_label.grid(row=0, columnspan=5, sticky="nsew")
@@ -92,7 +92,7 @@ class CalculatorGUI(tk.Tk):
         ]
         for button in buttons:
             button.draw_button(self)
-            button.CALCFUNC = self.CALCFUNC
+            button.calcCONT = self.calcCONT
 
     def change_output_expression_label(self, text: str):
         self.output_expression_label.configure(text=text)
@@ -100,13 +100,15 @@ class CalculatorGUI(tk.Tk):
     def change_output_answer_label(self, text: str):
         self.output_answer_label.configure(text=text)
 
-
+# Creates subwindows
 class CalculatorSubwindow(tk.Toplevel):
-    def __init__(self, CALCFUNC, parent, gridsize: tuple):
+    def __init__(self, calcCONT, parent, gridsize: tuple, buttons: list[Button], additional_y_shift):
         super().__init__(parent)
-        self.CALCFUNC = CALCFUNC
+        self.calcCONT = calcCONT
+        self.buttons = buttons
+        self.additional_y_shift = additional_y_shift
 
-        self.geometry(f"{gridsize[0]*60}x{gridsize[1]*60}+{round(self.screen_width/2)}+{round(self.screen_height/2)}")
+        self.geometry(f"{gridsize[0]*60}x{gridsize[1]*60}+{round(parent.screen_width/2) - gridsize[0]*60}+{round(parent.screen_height/2)+self.additional_y_shift}")
         self.resizable(False, False)
         self.title("")
         self.wm_iconphoto(False, tk.PhotoImage(file="transparent.png"))
@@ -119,29 +121,38 @@ class CalculatorSubwindow(tk.Toplevel):
         self.setup_buttons()
 
     def setup_buttons(self):
-        buttons = [
-            Button("sin", 0, 0),
-            Button("cos", 0, 1),
-            Button("tan", 0, 2),
-            Button("asin", 1, 0),
-            Button("acos", 1, 1),
-            Button("atan", 1, 2),
-        ]
-        for button in buttons:
+        for button in self.buttons:
             button.draw_button(self)
-            button.CALCFUNC = self.CALCFUNC
+            button.calcCONT = self.calcCONT # Connects a button press to calcCONT
 
-
+# Manages output_expression_raw
 class CalculatorFUNC:
     def __init__(self):
         self.output_expression_raw = []
-        self.output_answer = ""
-        self.CALCGUI = None
 
-    def raw_to_formatted(self): # This function converts array into what is outputted on the screen
+    def add_element(self, element):
+        self.output_expression_raw.append(element)
+
+    def clear(self):
+        self.output_expression_raw = []
+
+    def delete(self):
+        self.output_expression_raw = self.output_expression_raw[:-1]
+
+    def evaluate(self):
+        return evaluate(self.output_expression_raw)
+
+# Connects output_expression_raw to the GUI and handles outputs
+class CalculatorController():
+    def __init__(self, calcGUI: CalculatorGUI, calcFUNC: CalculatorFUNC):
+        self.calcGUI = calcGUI
+        self.calcFUNC = calcFUNC
+        self.output_answer = ""
+
+    def raw_to_formatted(self):  # Converts array into what is outputted on the screen
         output = ""
-        for elem in self.output_expression_raw:
-            if elem in range(0,10): # Is number?
+        for elem in calcFUNC.output_expression_raw:
+            if elem in range(0, 10):  # Is number?
                 output += str(elem)
             elif elem == "negative":
                 output += "-"
@@ -149,33 +160,43 @@ class CalculatorFUNC:
                 output += functions[elem]
         return output
 
-    def send_to_CALCFUNC(self, function, label):
+    def handle_outputs(self, function, label):
         if function == "number":
-            self.output_expression_raw.append(label) # Write number
+            self.calcFUNC.add_element(label)
         elif function:
             if function == "clear":
-                self.output_expression_raw = [] # C button
-                self.CALCGUI.change_output_answer_label("")
+                self.calcFUNC.clear()
+                self.calcGUI.change_output_answer_label("")
             elif function == "delete":
-                self.output_expression_raw = self.output_expression_raw[:-1] # Del button
-                self.CALCGUI.change_output_answer_label("")
+                self.calcFUNC.delete()
+                self.calcGUI.change_output_answer_label("")
             elif function == "trig_menu":
-                trig_window = CalculatorSubwindow(self, self.CALCGUI, (3, 2))
+                if "trig" not in subwindows_open.keys():
+                    subwindows_open["trig"] = CalculatorSubwindow(self, calcGUI, (3, 2), [
+            Button("sin", 0, 0),
+            Button("cos", 0, 1),
+            Button("tan", 0, 2),
+            Button("asin", 1, 0),
+            Button("acos", 1, 1),
+            Button("atan", 1, 2),
+        ], 180)
+                    subwindows_open["trig"].protocol("WM_DELETE_WINDOW", lambda: subwindows_open.pop("trig").destroy())
+                else: subwindows_open.pop("trig").destroy()
             elif function == "exp_menu":
-                pass # Open exp menu
+                if "exp" not in subwindows_open.keys():
+                    subwindows_open["exp"] = CalculatorSubwindow(self, calcGUI, (3, 2), [], 440)
+                    subwindows_open["exp"].protocol("WM_DELETE_WINDOW", lambda: subwindows_open.pop("exp").destroy())
+                else:
+                    subwindows_open.pop("exp").destroy()
             elif function == "equals":
-                self.output_answer = evaluate(self.output_expression_raw)
-                self.CALCGUI.change_output_answer_label(str(self.output_answer))
-            elif function == "negative":
-                self.output_expression_raw.append("negative")
+                self.output_answer = evaluate(calcFUNC.output_expression_raw)
+                self.calcGUI.change_output_answer_label(str(self.output_answer))
             elif function in trig_functions:
-                self.output_expression_raw.append(function)
-                self.output_expression_raw.append("openedbracket")
-            else:
-                self.output_expression_raw.append(function) # Other buttons
+                self.calcFUNC.add_element(function)
+                self.calcFUNC.add_element("openedbracket")
+            else: self.calcFUNC.add_element(function)
 
-        self.CALCGUI.change_output_expression_label(self.raw_to_formatted())
-        print(self.output_expression_raw) # DEBUG
+        self.calcGUI.change_output_expression_label(self.raw_to_formatted())
 
 
 def format_evalf(num):
@@ -240,9 +261,9 @@ def evaluate(expression_raw):
     except:
         return "Error"
 
-
 if __name__ == "__main__":
     calcFUNC = CalculatorFUNC()
-    calcGUI = CalculatorGUI(calcFUNC)
-    calcFUNC.CALCGUI = calcGUI
+    calcCONT = CalculatorController(None, calcFUNC)
+    calcGUI = CalculatorGUI(calcCONT)
+    calcCONT.calcGUI = calcGUI
     calcGUI.mainloop()
