@@ -2,21 +2,40 @@ import tkinter as tk
 from tkinter import ttk
 import sympy as sp
 
-functions = {"clear":"C", "delete":"Del", "e":"e",
-         "pi":"π", "openedbracket":"(", "closedbracket":")",
-         "divide":"÷", "trig_menu":"Trig", "multiply":"×",
-         "subtract":"-", "exp_menu":"Exp", "add":"+",
-         "negative":"+/-", "decimal":".", "equals":"=",
-         "number":None,
-         "sin":"sin", "cos":"cos", "tan":"tan",
-         "asin":"sin⁻¹", "acos":"cos⁻¹", "atan":"tan⁻¹"}
-trig_functions = ["sin", "cos", "tan", "asin", "acos", "atan"]
+functions = {
+    "main_window":
+        {
+            "clear": "C", "delete": "Del", "e": "e",
+            "pi": "π", "openedbracket": "(", "closedbracket": ")",
+            "divide": "÷", "trig_menu": "Trig", "multiply": "×",
+            "subtract": "-", "exp_menu": "Exp", "add": "+",
+            "negative": "+/-", "decimal": ".", "equals": "=",
+            "number": None
+        },
+    "trig_window":
+        {
+            "sin": "sin", "cos": "cos", "tan": "tan",
+            "asin": "sin⁻¹", "acos": "cos⁻¹", "atan": "tan⁻¹"
+        },
+    "exp_window":
+        {
+            "power": "aᵇ", "root": "ᵇ√a", "log": "logₐb", "reciprocal": "a⁻¹"
+        }
+}
+formatting = {
+    "superscript": {
+        1:"¹", 2:"²", 3:"³", 4:"⁴", 5:"⁵", 6:"⁶", 7:"⁷", 8:"⁸", 9:"⁹", 0:"⁰", "e":"ᵉ", ".":"·"
+    },
+    "subscript": {
+        1:"₁", 2:"₂", 3:"₃", 4:"₄", 5:"₅", 6:"₆", 7:"₇", 8:"₈", 9:"₉", 0:"₀", "e":"ₑ"
+    }
+}
 implicit_multiplication_allowed_symbols = ["closedbracket", "pi", "e"]
 subwindows_open = {}
 
 # Creates a button and sends a signal to CONT when pressed
 class Button:
-    def __init__(self, function, row, col, calcCONT=None, rowspan=1, colspan=1, label=None):
+    def __init__(self, function, row, col, calcCONT=None, rowspan=1, colspan=1, label=None, window: str = "main_window"):
         self.function = function
         self.row = row
         self.col = col
@@ -28,7 +47,7 @@ class Button:
         if self.label != None:
             self.text = self.label
         else:
-            self.text = functions[function]
+            self.text = functions[window][function]
 
     def draw_button(self, root):
         btn = ttk.Button(root, text=self.text, command=self.register_press)
@@ -149,15 +168,23 @@ class CalculatorController():
         self.calcFUNC = calcFUNC
         self.output_answer = ""
 
-    def raw_to_formatted(self):  # Converts array into what is outputted on the screen
+    def raw_to_formatted(self): # Converts output_expression_raw into what is outputted on the screen
         output = ""
-        for elem in calcFUNC.output_expression_raw:
-            if elem in range(0, 10):  # Is number?
+        for index, elem in enumerate(calcFUNC.output_expression_raw):
+            if isinstance(elem, int):
                 output += str(elem)
             elif elem == "negative":
                 output += "-"
+            elif elem == "power":
+                output += "^"
+            elif elem == "reciprocal":
+                output += "⁻¹"
+            elif elem == "root":
+                prev_numbers = previous_numbers_excluding(calcFUNC.output_expression_raw, index, ["e", ".", "π"])
+                output = output.replace("".join([str(i) for i in prev_numbers]), "".join(formatting["superscript"][j] for j in prev_numbers))
+                output += "√"
             else:
-                output += functions[elem]
+                output += "".join([inner[elem] for inner in functions.values() if elem in inner])
         return output
 
     def handle_outputs(self, function, label):
@@ -173,27 +200,36 @@ class CalculatorController():
             elif function == "trig_menu":
                 if "trig" not in subwindows_open.keys():
                     subwindows_open["trig"] = CalculatorSubwindow(self, calcGUI, (3, 2), [
-            Button("sin", 0, 0),
-            Button("cos", 0, 1),
-            Button("tan", 0, 2),
-            Button("asin", 1, 0),
-            Button("acos", 1, 1),
-            Button("atan", 1, 2),
+            Button("sin", 0, 0, window="trig_window"),
+            Button("cos", 0, 1, window="trig_window"),
+            Button("tan", 0, 2, window="trig_window"),
+            Button("asin", 1, 0, window="trig_window"),
+            Button("acos", 1, 1, window="trig_window"),
+            Button("atan", 1, 2, window="trig_window"),
         ], 180)
                     subwindows_open["trig"].protocol("WM_DELETE_WINDOW", lambda: subwindows_open.pop("trig").destroy())
                 else: subwindows_open.pop("trig").destroy()
             elif function == "exp_menu":
                 if "exp" not in subwindows_open.keys():
-                    subwindows_open["exp"] = CalculatorSubwindow(self, calcGUI, (3, 2), [], 440)
+                    subwindows_open["exp"] = CalculatorSubwindow(self, calcGUI, (2, 2), [
+            Button("power", 0, 0, window="exp_window"),
+            Button("root", 0, 1, window="exp_window"),
+            Button("log", 1, 0, window="exp_window"),
+            Button("reciprocal", 1, 1, window="exp_window"),
+        ], 440)
                     subwindows_open["exp"].protocol("WM_DELETE_WINDOW", lambda: subwindows_open.pop("exp").destroy())
                 else:
                     subwindows_open.pop("exp").destroy()
             elif function == "equals":
                 self.output_answer = evaluate(calcFUNC.output_expression_raw)
                 self.calcGUI.change_output_answer_label(str(self.output_answer))
-            elif function in trig_functions:
+            elif function in functions["trig_window"]:
                 self.calcFUNC.add_element(function)
                 self.calcFUNC.add_element("openedbracket")
+            elif function in functions["exp_window"]:
+                if function == "log":
+                    pass
+                else: self.calcFUNC.add_element(function)
             else: self.calcFUNC.add_element(function)
 
         self.calcGUI.change_output_expression_label(self.raw_to_formatted())
@@ -214,6 +250,7 @@ def format_evalf(num):
 
 def evaluate(expression_raw):
     eval_expression = ""
+    root_indexes = []
     for index, elem in enumerate(expression_raw):
         previous = expression_raw[index-1] if index != 0 else None
         is_implicit_multiplication = (isinstance(previous, int) or previous in implicit_multiplication_allowed_symbols)
@@ -249,17 +286,50 @@ def evaluate(expression_raw):
             eval_expression += "."
         elif elem == "negative":
             eval_expression += "-"
-        elif elem in trig_functions:
+        elif elem in functions["trig_window"]:
             if is_implicit_multiplication:
                 eval_expression += f"*{elem}"
             else:
                 eval_expression += elem
+        elif elem in functions["exp_window"]:
+            if elem == "power":
+                eval_expression += "^"
+            elif elem == "root":
+                root_indexes.append(index)
+                eval_expression += "r"
+            elif elem == "reciprocal":
+                eval_expression += "**(-1)"
+
+    token_to_sympy = {"e": "E", "decimal": "."}
+    for root_index in root_indexes:
+        prev_tokens = previous_numbers_excluding(expression_raw, root_index, ["e", "decimal", "pi"])
+        next_tokens = next_numbers_excluding(expression_raw, root_index, ["e", "decimal", "pi"])
+        prev_numbers_str = "".join(str(token_to_sympy.get(i, i)) for i in prev_tokens)
+        next_numbers_str = "".join(str(token_to_sympy.get(i, i)) for i in next_tokens)
+        eval_expression = eval_expression.replace(f"{prev_numbers_str}r{next_numbers_str}",f"{next_numbers_str}**(1/{prev_numbers_str})")
+
+    print(eval_expression)
 
     try:
         result = format_evalf(sp.sympify(eval_expression).evalf())
         return result
     except:
         return "Error"
+
+def previous_numbers_excluding(list, starting_index, allowed_symbols):
+    result = []
+    for elem in list[starting_index-1::-1]:
+        if isinstance(elem, int) or elem in allowed_symbols:
+            result.append(elem)
+        else: break
+    return result[::-1]
+def next_numbers_excluding(list, starting_index, allowed_symbols):
+    result = []
+    for elem in list[starting_index+1::]:
+        if isinstance(elem, int) or elem in allowed_symbols:
+            result.append(elem)
+        else: break
+    return result
 
 if __name__ == "__main__":
     calcFUNC = CalculatorFUNC()
